@@ -1,5 +1,5 @@
 # Binaries
-micro-orch
+/micro-orch
 bin/
 dist/
 *.exe
