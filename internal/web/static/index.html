@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Micro-Orch — Control Panel</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="login-view" class="auth-shell hidden">
+    <div class="card auth-card">
+      <h1>Micro-Orch</h1>
+      <p class="muted">Sign in with your Admin credentials and 2FA code.</p>
+      <form id="login-form">
+        <label>Username<input id="login-user" required autocomplete="username"></label>
+        <label>Master Password<input id="login-pass" type="password" required autocomplete="current-password"></label>
+        <label>2FA TOTP / Recovery Code<input id="login-totp" placeholder="6-digit code or XXXX-XXXX-XXXX" required></label>
+        <button type="submit" class="btn primary full">Sign In</button>
+        <p id="login-error" class="err-text"></p>
+      </form>
+    </div>
+  </div>
+
+  <div id="app-shell" class="hidden">
+    <header class="topbar">
+      <div class="brand">
+        <strong>Micro-Orch</strong>
+        <span id="version-badge" class="badge">v1.0.0</span>
+      </div>
+      <nav class="tabs" id="nav-tabs">
+        <button data-tab="metrics" class="tab active">Metrics</button>
+        <button data-tab="scripts" class="tab">Scripts</button>
+        <button data-tab="files" class="tab">File Manager</button>
+        <button data-tab="secrets" class="tab">Secrets &amp; Variables</button>
+        <button data-tab="executions" class="tab">Executions</button>
+        <button data-tab="settings" class="tab">Settings</button>
+      </nav>
+      <div class="top-actions">
+        <button id="btn-restart" class="btn warn sm">Restart Orchestrator</button>
+        <button id="btn-logout" class="btn ghost sm">Logout</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Tab 1: Metrics -->
+      <section id="tab-metrics" class="tab-panel">
+        <div class="row between wrap">
+          <div class="indicators" id="svc-indicators"></div>
+          <div class="health-pill">System Health: <strong id="health-score">--%</strong></div>
+        </div>
+        <div class="row between wrap mt">
+          <div class="range-group" id="range-buttons">
+            <button data-range="2m" class="btn sm">2m</button>
+            <button data-range="1h" class="btn sm active">1h</button>
+            <button data-range="12h" class="btn sm">12h</button>
+            <button data-range="24h" class="btn sm">24h</button>
+            <button data-range="7d" class="btn sm">7d</button>
+          </div>
+          <button id="btn-add-chart" class="btn sm">+ Add Custom Chart</button>
+        </div>
+        <div class="chart-grid mt" id="chart-grid"></div>
+      </section>
+
+      <!-- Tab 2: Scripts -->
+      <section id="tab-scripts" class="tab-panel hidden">
+        <div class="row between wrap">
+          <h2>Python Scripts</h2>
+          <div class="row gap">
+            <button id="btn-from-template" class="btn sm">+ From Template</button>
+            <button id="btn-new-script" class="btn primary sm">+ Create New Script</button>
+          </div>
+        </div>
+        <div id="scripts-list" class="stack mt"></div>
+      </section>
+
+      <!-- Tab 3: File Manager -->
+      <section id="tab-files" class="tab-panel hidden">
+        <div class="row between wrap">
+          <div id="fm-breadcrumbs" class="breadcrumbs"></div>
+          <div class="row gap">
+            <button id="btn-fm-mkdir" class="btn sm">+ New Folder</button>
+            <label class="btn primary sm">Upload File<input id="fm-upload" type="file" hidden></label>
+          </div>
+        </div>
+        <div id="fm-list" class="table-wrap mt"></div>
+        <div id="fm-preview" class="card mt hidden">
+          <div class="row between">
+            <strong id="fm-preview-title"></strong>
+            <div class="row gap">
+              <button id="btn-preview-raw" class="btn sm">Code</button>
+              <button id="btn-preview-render" class="btn sm">Preview</button>
+              <button id="btn-preview-close" class="btn ghost sm">Close</button>
+            </div>
+          </div>
+          <pre id="fm-preview-code" class="code-box mt"></pre>
+          <iframe id="fm-preview-frame" sandbox="allow-scripts" class="preview-frame hidden mt"></iframe>
+        </div>
+      </section>
+
+      <!-- Tab 4: Secrets & Variables -->
+      <section id="tab-secrets" class="tab-panel hidden">
+        <div class="row between wrap">
+          <h2>Secrets &amp; Variables Vault</h2>
+          <div class="row gap">
+            <button id="btn-add-secret" class="btn primary sm">+ Add Secret</button>
+            <button id="btn-add-var" class="btn sm">+ Add Variable</button>
+            <button id="btn-export-vault" class="btn sm">Export Encrypted Backup</button>
+          </div>
+        </div>
+        <div id="secrets-list" class="stack mt"></div>
+      </section>
+
+      <!-- Tab 5: Executions -->
+      <section id="tab-executions" class="tab-panel hidden">
+        <div class="row between wrap">
+          <h2>Execution History</h2>
+          <button id="btn-clear-execs" class="btn danger sm">Clear History</button>
+        </div>
+        <div id="executions-list" class="stack mt"></div>
+      </section>
+
+      <!-- Tab 6: Settings -->
+      <section id="tab-settings" class="tab-panel hidden">
+        <h2>System Settings</h2>
+        <form id="settings-form" class="card stack mt">
+          <label>Max Concurrent Python Scripts<input name="max_concurrent" type="number" min="1" max="32" value="2"></label>
+          <label class="check-row"><input name="protection_2gb" type="checkbox"> Enable 2 GB RAM Protection Mode (GOMEMLIMIT=24MiB + cgroups)</label>
+          <label>Global Timezone<input name="timezone" placeholder="UTC or Asia/Colombo"></label>
+          <label>Cloudflare Worker URL<input name="cf_worker_url" placeholder="https://micro-orch-log-tunnel.your-subdomain.workers.dev"></label>
+          <label>Telegram Bot Token<input name="telegram_token" type="password" placeholder="Optional"></label>
+          <label>Telegram Authorized User ID<input name="telegram_chat_id" placeholder="Numeric User ID"></label>
+          <div class="row gap">
+            <button type="submit" class="btn primary">Save Settings</button>
+          </div>
+          <p id="settings-msg" class="muted"></p>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <!-- Generic Modal -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="card modal-box">
+      <div class="row between">
+        <h3 id="modal-title"></h3>
+        <button id="modal-close" class="btn ghost sm">✕</button>
+      </div>
+      <div id="modal-body" class="mt"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

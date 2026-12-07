@@ -1,0 +1,12 @@
+name = "micro-orch-log-tunnel"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+
+[[durable_objects.bindings]]
+name = "LOG_TUNNEL"
+class_name = "LogTunnelDO"
+
+# SQLite-backed Durable Objects are required for Cloudflare Workers Free Plan.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LogTunnelDO"]

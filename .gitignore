@@ -1,0 +1,31 @@
+# Binaries
+micro-orch
+bin/
+dist/
+*.exe
+*.out
+*.test
+
+# Runtime data & secrets
+*.db
+*.db-wal
+*.db-shm
+master.key
+.env
+.env.*
+micro-orch-data/
+
+# Python virtualenvs & caches
+.venv/
+__pycache__/
+*.pyc
+
+# Frontend build artifacts
+web/node_modules/
+web/dist/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
