@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"sync"
 )
 
 // Message represents a normalized execution or system alert dispatched to notification drivers.
@@ -30,30 +31,47 @@ type Driver interface {
 // Dispatcher fans out messages to all configured notification drivers while
 // enforcing the Blueprint Anti-Spam & Storage Guard (ErrorsOnly).
 type Dispatcher struct {
+	mu      sync.RWMutex
 	drivers []Driver
 }
 
 // NewDispatcher creates a Dispatcher with the provided active drivers.
 func NewDispatcher(drivers ...Driver) *Dispatcher {
+	d := &Dispatcher{}
+	d.SetDrivers(drivers...)
+	return d
+}
+
+// SetDrivers hot-reloads the active notification drivers safely at runtime.
+func (d *Dispatcher) SetDrivers(drivers ...Driver) {
 	active := make([]Driver, 0, len(drivers))
-	for _, d := range drivers {
-		if d != nil {
-			active = append(active, d)
+	for _, drv := range drivers {
+		if drv != nil {
+			active = append(active, drv)
 		}
 	}
-	return &Dispatcher{drivers: active}
+	d.mu.Lock()
+	d.drivers = active
+	d.mu.Unlock()
 }
 
 // Count returns how many notification drivers are enabled.
 func (d *Dispatcher) Count() int {
-	return len(d.drivers)
+	d.mu.RLock()
+	n := len(d.drivers)
+	d.mu.RUnlock()
+	return n
 }
 
 // Dispatch delivers msg to every enabled driver. When msg.ErrorsOnly is true
 // and !msg.IsError, heavy file attachments and temp links are stripped so only
 // a compact status summary is sent (anti-spam & storage guard).
 func (d *Dispatcher) Dispatch(ctx context.Context, msg Message) error {
-	if len(d.drivers) == 0 {
+	d.mu.RLock()
+	drivers := append([]Driver(nil), d.drivers...)
+	d.mu.RUnlock()
+
+	if len(drivers) == 0 {
 		return nil
 	}
 
@@ -65,7 +83,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, msg Message) error {
 	}
 
 	var errs []error
-	for _, drv := range d.drivers {
+	for _, drv := range drivers {
 		if err := drv.Send(ctx, effective); err != nil {
 			errs = append(errs, fmt.Errorf("notify/%s: %w", drv.Name(), err))
 		}

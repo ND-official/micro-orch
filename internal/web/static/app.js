@@ -820,8 +820,13 @@
           <input name="cron_expr" placeholder="0 8 * * 1,3,5  (8:00 AM Mon/Wed/Fri)">
         </label>
         <label class="field">
+          <span>Python Packages (optional — <code>requirements.txt</code>, isolated per script via <code>uv</code>)</span>
+          <textarea name="requirements" rows="3" placeholder="requests==2.32.3&#10;beautifulsoup4&#10;pandas"></textarea>
+          <small class="field-hint">One package per line. Each script gets its own isolated <code>.venv</code> so package versions never conflict.</small>
+        </label>
+        <label class="field">
           <span>Python Code (main.py)</span>
-          <textarea name="code" rows="9">import time
+          <textarea name="code" rows="8">import time
 import orch
 
 orch.progress(20, "Starting task...")
@@ -986,6 +991,12 @@ orch.progress(100, "Completed successfully")
         </div>
 
         <label class="field">
+          <span>Python Packages (<code>requirements.txt</code> — Isolated Per-Script <code>.venv</code>)</span>
+          <textarea name="requirements" rows="4" placeholder="requests==2.32.3&#10;pandas">${escapeHTML(s.requirements || "")}</textarea>
+          <small class="field-hint">One package per line (e.g. <code>requests==2.32.3</code>). Installed automatically in this script's isolated <code>.venv</code> on next run — zero version conflicts with other scripts.</small>
+        </label>
+
+        <label class="field">
           <span>Dynamic Run Inputs Schema (JSON Array)</span>
           <textarea name="inputs_schema_json" rows="4">${escapeHTML(s.inputs_schema_json || "[]")}</textarea>
           <small class="field-hint">Example: <code>[{"name":"ROWS","label":"Row Count","type":"number","default":"500"}]</code></small>
@@ -1017,6 +1028,7 @@ orch.progress(100, "Completed successfully")
             git_repo_url: f.git_repo_url.value.trim(),
             git_branch: f.git_branch.value.trim() || "main",
             inputs_schema_json: f.inputs_schema_json.value.trim() || "[]",
+            requirements: f.requirements.value,
           }),
         });
         closeModal();
@@ -1665,16 +1677,67 @@ orch.progress(100, "Completed successfully")
     toast("Execution history cleared", "info");
   };
 
-  // ---------- TAB 6: SETTINGS ----------
+  // ---------- TAB 6: SETTINGS, ACCOUNT & 2FA QR ----------
   async function loadSettings() {
-    const cfg = await api("/api/settings");
-    const form = $("settings-form");
-    if (cfg.max_concurrent) form.max_concurrent.value = cfg.max_concurrent;
-    form.protection_2gb.checked = cfg.protection_2gb === "true";
-    if (cfg.timezone) form.timezone.value = cfg.timezone;
-    if (cfg.cf_worker_url) form.cf_worker_url.value = cfg.cf_worker_url;
-    if (cfg.telegram_chat_id) form.telegram_chat_id.value = cfg.telegram_chat_id;
-    $("settings-msg").textContent = "";
+    try {
+      const [cfg, twofa, me] = await Promise.all([
+        api("/api/settings"),
+        api("/api/auth/2fa/status"),
+        api("/api/auth/me"),
+      ]);
+
+      const form = $("settings-form");
+      if (cfg.max_concurrent) form.max_concurrent.value = cfg.max_concurrent;
+      form.protection_2gb.checked = cfg.protection_2gb === "true";
+
+      const tzSel = $("settings-timezone");
+      const savedTZ = cfg.timezone || "UTC";
+      if (!Array.from(tzSel.options).some((o) => o.value === savedTZ)) {
+        const opt = document.createElement("option");
+        opt.value = savedTZ;
+        opt.textContent = savedTZ;
+        tzSel.appendChild(opt);
+      }
+      tzSel.value = savedTZ;
+
+      form.cf_worker_url.value = cfg.cf_worker_url || "";
+      form.telegram_chat_id.value = cfg.telegram_chat_id || "";
+      form.telegram_token.value = "";
+
+      const tgBadge = $("tg-token-badge");
+      if (cfg.telegram_token_set === "true") {
+        tgBadge.textContent = cfg.telegram_chat_id ? "✓ Bot Configured" : "Token Saved (Add User ID)";
+        tgBadge.className = cfg.telegram_chat_id ? "badge green" : "badge amber";
+      } else {
+        tgBadge.textContent = "Not Configured";
+        tgBadge.className = "badge";
+      }
+
+      if (me && me.username) {
+        $("acct-username").value = me.username;
+      }
+
+      render2FAStatus(twofa);
+      $("settings-msg").textContent = "";
+      $("account-msg").textContent = "";
+    } catch (err) {
+      toast(`Failed to load settings: ${err.message}`, "error");
+    }
+  }
+
+  function render2FAStatus(twofa) {
+    const enabled = !!(twofa && twofa.enabled);
+    const badge = $("twofa-status-badge");
+    const meta = $("twofa-meta");
+    badge.textContent = enabled ? "✓ 2FA Enabled" : "Not Enabled";
+    badge.className = enabled ? "badge green" : "badge amber";
+    meta.textContent = enabled
+      ? `Authenticator app is active (${twofa.recovery_codes_remaining || 0} single-use recovery codes remaining).`
+      : "Scan a QR code with Google Authenticator, Authy, or Bitwarden to protect your login.";
+
+    $("btn-2fa-setup").textContent = enabled ? "Rotate / Re-setup QR Code" : "Setup 2FA via QR Code";
+    $("btn-2fa-disable").classList.toggle("hidden", !enabled);
+    $("twofa-setup-box").classList.add("hidden");
   }
 
   $("settings-form").onsubmit = async (e) => {
@@ -1686,18 +1749,128 @@ orch.progress(100, "Completed successfully")
         body: JSON.stringify({
           max_concurrent: form.max_concurrent.value,
           protection_2gb: form.protection_2gb.checked ? "true" : "false",
-          timezone: form.timezone.value.trim(),
+          timezone: form.timezone.value,
           cf_worker_url: form.cf_worker_url.value.trim(),
           telegram_token: form.telegram_token.value.trim(),
           telegram_chat_id: form.telegram_chat_id.value.trim(),
         }),
       });
-      form.telegram_token.value = "";
-      $("settings-msg").textContent = "All settings saved.";
-      toast("Settings saved successfully!", "success");
+      $("settings-msg").textContent = "All settings saved and applied live.";
+      toast("Settings saved & applied immediately!", "success");
+      loadSettings();
     } catch (err) {
       toast(err.message, "error");
     }
+  };
+
+  $("btn-test-notify").onclick = async () => {
+    const btn = $("btn-test-notify");
+    btn.disabled = true;
+    btn.textContent = "Sending…";
+    try {
+      await api("/api/settings/test-notification", { method: "POST" });
+      toast("Test message sent to Telegram!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Send Test Message";
+    }
+  };
+
+  $("account-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      const res = await api("/api/auth/account", {
+        method: "PUT",
+        body: JSON.stringify({
+          current_password: f.current_password.value,
+          new_username: f.new_username.value.trim(),
+          new_password: f.new_password.value,
+        }),
+      });
+      f.current_password.value = "";
+      f.new_password.value = "";
+      if (res.username) $("sidebar-user").textContent = res.username;
+      $("account-msg").textContent = "Account credentials updated.";
+      toast("Account updated successfully!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  };
+
+  let pending2FASecret = "";
+  $("btn-2fa-setup").onclick = async () => {
+    try {
+      const res = await api("/api/auth/2fa/setup", { method: "POST" });
+      pending2FASecret = res.secret;
+      $("twofa-qr").innerHTML = window.MicroOrchQR.toSVG(res.otpauth_uri, 196);
+      $("twofa-secret-text").textContent = res.secret;
+      $("twofa-verify-code").value = "";
+      $("twofa-setup-box").classList.remove("hidden");
+      $("twofa-verify-code").focus();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  };
+
+  $("btn-copy-2fa-secret").onclick = () => copyText(pending2FASecret, "2FA Secret Key copied!");
+
+  $("twofa-verify-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const code = $("twofa-verify-code").value.trim();
+    try {
+      const res = await api("/api/auth/2fa/verify", {
+        method: "POST",
+        body: JSON.stringify({ code }),
+      });
+      toast("2FA Authenticator verified & enabled!", "success");
+      const codes = res.recovery_codes || [];
+      openModal("2FA Enabled — Save Your Recovery Codes", `
+        <p class="muted sm-text">Store these 5 single-use recovery codes in a safe place. If you ever lose your Authenticator phone, you can sign in with one of these codes:</p>
+        <div class="recovery-grid">
+          ${codes.map((c) => `<div class="recovery-chip">${escapeHTML(c)}</div>`).join("")}
+        </div>
+        <div class="row between mt">
+          <button class="btn sm" onclick="navigator.clipboard.writeText('${escapeHTML(codes.join("\n"))}')">Copy All Codes</button>
+          <button class="btn primary sm" onclick="document.getElementById('modal-close').click()">I Saved Them</button>
+        </div>
+      `);
+      loadSettings();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  };
+
+  $("btn-2fa-disable").onclick = () => {
+    openModal("Disable 2-Step Verification", `
+      <form id="disable-2fa-form" class="stack-md">
+        <p class="muted sm-text">Enter your current Master Password to disable Authenticator 2FA for this account.</p>
+        <label class="field">
+          <span>Current Master Password</span>
+          <input name="current_password" type="password" required placeholder="••••••••••••">
+        </label>
+        <div class="row between">
+          <button type="button" class="btn ghost" onclick="document.getElementById('modal-close').click()">Cancel</button>
+          <button type="submit" class="btn danger">Disable 2FA</button>
+        </div>
+      </form>
+    `);
+    $("disable-2fa-form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/auth/2fa/disable", {
+          method: "POST",
+          body: JSON.stringify({ current_password: e.target.current_password.value }),
+        });
+        closeModal();
+        toast("2FA disabled", "warn");
+        loadSettings();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    };
   };
 
   // Boot

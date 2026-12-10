@@ -935,3 +935,41 @@ textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-siz
   .chart-grid { grid-template-columns: 1fr; }
   .settings-grid, .form-grid-2 { grid-template-columns: 1fr; }
 }
+
+/* 2FA QR Setup & Recovery Codes */
+.qr-panel {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.qr-box {
+  background: #ffffff;
+  padding: 10px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.recovery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.recovery-chip {
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: #34d399;
+}

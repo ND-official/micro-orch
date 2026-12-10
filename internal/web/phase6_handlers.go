@@ -95,8 +95,9 @@ func (s *Server) handleUpdateScriptConfig(w http.ResponseWriter, r *http.Request
 		RetryBackoffSec     int    `json:"retry_backoff_sec"`
 		AnomalyThresholdSec int    `json:"anomaly_threshold_sec"`
 		GitRepoURL          string `json:"git_repo_url"`
-		GitBranch           string `json:"git_branch"`
-		GitSecretID         *int64 `json:"git_secret_id"`
+		GitBranch           string  `json:"git_branch"`
+		GitSecretID         *int64  `json:"git_secret_id"`
+		Requirements        *string `json:"requirements"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid json")
@@ -154,6 +155,18 @@ WHERE id = ?`,
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if req.Requirements != nil && s.deps.Files != nil {
+		var scriptName string
+		if err := s.deps.Store.Read().QueryRowContext(r.Context(), `SELECT name FROM scripts WHERE id = ?`, id).Scan(&scriptName); err == nil && scriptName != "" {
+			reqRel := path.Join("scripts", scriptName, "requirements.txt")
+			trimmed := strings.TrimSpace(*req.Requirements)
+			if trimmed == "" {
+				_ = s.deps.Files.Delete(reqRel)
+			} else {
+				_, _ = s.deps.Files.WriteStream(reqRel, strings.NewReader(trimmed+ "\n"))
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"updated": true})
 }

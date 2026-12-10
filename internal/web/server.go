@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -14,11 +15,13 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
 	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/micro-orch/micro-orch/internal/auth"
@@ -49,16 +52,19 @@ type Deps struct {
 	Metrics    *metrics.Collector
 	Files      *filemanager.Manager
 	Dispatcher *notify.Dispatcher
-	Tunnel     *tunnel.Client
-	OnRestart  func()
+	Tunnel            *tunnel.Client
+	OnSettingsChanged func(context.Context)
+	OnRestart         func()
 }
 
 // Server exposes the embedded dashboard UI and authenticated JSON API.
 type Server struct {
-	deps     Deps
-	sessions *auth.SessionManager
-	limiter  *auth.RateLimiter
-	handler  http.Handler
+	deps          Deps
+	sessions      *auth.SessionManager
+	limiter       *auth.RateLimiter
+	pendingTOTPMu sync.Mutex
+	pendingTOTP   map[int64]string
+	handler       http.Handler
 }
 
 // NewServer creates the HTTP handler protected by Go's stdlib http.CrossOriginProtection.
@@ -67,9 +73,10 @@ func NewServer(deps Deps) (*Server, error) {
 		deps.Version = "v1.0.0"
 	}
 	s := &Server{
-		deps:     deps,
-		sessions: auth.NewSessionManager(auth.DefaultSessionTTL),
-		limiter:  auth.NewRateLimiter(auth.MaxFailedAttempts, auth.DefaultLockoutWindow),
+		deps:        deps,
+		sessions:    auth.NewSessionManager(auth.DefaultSessionTTL),
+		limiter:     auth.NewRateLimiter(auth.MaxFailedAttempts, auth.DefaultLockoutWindow),
+		pendingTOTP: make(map[int64]string),
 	}
 
 	mux := http.NewServeMux()
@@ -78,6 +85,11 @@ func NewServer(deps Deps) (*Server, error) {
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/auth/me", s.requireAuth(s.handleMe))
+	mux.HandleFunc("PUT /api/auth/account", s.requireAuth(s.handleUpdateAccount))
+	mux.HandleFunc("GET /api/auth/2fa/status", s.requireAuth(s.handle2FAStatus))
+	mux.HandleFunc("POST /api/auth/2fa/setup", s.requireAuth(s.handle2FASetup))
+	mux.HandleFunc("POST /api/auth/2fa/verify", s.requireAuth(s.handle2FAVerify))
+	mux.HandleFunc("POST /api/auth/2fa/disable", s.requireAuth(s.handle2FADisable))
 
 	// Public per-script Bearer-token webhook trigger
 	mux.HandleFunc("POST /api/webhooks/{id}", s.handleWebhookTrigger)
@@ -122,6 +134,7 @@ func NewServer(deps Deps) (*Server, error) {
 	// Tab 6: Settings
 	mux.HandleFunc("GET /api/settings", s.requireAuth(s.handleGetSettings))
 	mux.HandleFunc("PUT /api/settings", s.requireAuth(s.handlePutSettings))
+	mux.HandleFunc("POST /api/settings/test-notification", s.requireAuth(s.handleTestNotification))
 
 	// Embedded Static UI
 	subFS, err := fs.Sub(staticFS, "static")
@@ -360,6 +373,7 @@ FROM scripts ORDER BY id DESC`)
 		GitBranch           string `json:"git_branch"`
 		GitSecretID         *int64 `json:"git_secret_id,omitempty"`
 		LastSyncedAt        *int64 `json:"last_synced_at,omitempty"`
+		Requirements        string `json:"requirements"`
 	}
 	var out []item
 	for rows.Next() {
@@ -393,6 +407,14 @@ FROM scripts ORDER BY id DESC`)
 				v := lastSync.Int64
 				it.LastSyncedAt = &v
 			}
+			if it.FolderPath != "" {
+				if reqBytes, err := os.ReadFile(filepath.Join(it.FolderPath, "requirements.txt")); err == nil {
+					if len(reqBytes) > 16*1024 {
+						reqBytes = reqBytes[:16*1024]
+					}
+					it.Requirements = string(reqBytes)
+				}
+			}
 			out = append(out, it)
 		}
 	}
@@ -405,8 +427,9 @@ func (s *Server) handleCreateScript(w http.ResponseWriter, r *http.Request, _ au
 		EntryFile   string `json:"entry_file"`
 		TriggerType string `json:"trigger_type"`
 		CronExpr    string `json:"cron_expr"`
-		Timezone    string `json:"timezone"`
-		Code        string `json:"code"`
+		Timezone     string `json:"timezone"`
+		Code         string `json:"code"`
+		Requirements string `json:"requirements"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid json")
@@ -435,6 +458,12 @@ func (s *Server) handleCreateScript(w http.ResponseWriter, r *http.Request, _ au
 		}
 		if req.Code != "" {
 			if _, err := s.deps.Files.WriteStream(path.Join(relFolder, req.EntryFile), strings.NewReader(req.Code)); err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+		}
+		if strings.TrimSpace(req.Requirements) != "" {
+			if _, err := s.deps.Files.WriteStream(path.Join(relFolder, "requirements.txt"), strings.NewReader(strings.TrimSpace(req.Requirements)+ "\n")); err != nil {
 				writeError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
@@ -784,6 +813,16 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, _ aut
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if strings.TrimSpace(all["telegram_token"]) != "" {
+		all["telegram_token_set"] = "true"
+	} else {
+		all["telegram_token_set"] = "false"
+	}
+	if strings.TrimSpace(all["cf_tunnel_secret"]) != "" {
+		all["cf_tunnel_secret_set"] = "true"
+	} else {
+		all["cf_tunnel_secret_set"] = "false"
+	}
 	delete(all, "telegram_token")
 	delete(all, "cf_tunnel_secret")
 	writeJSON(w, http.StatusOK, all)
@@ -796,13 +835,19 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request, _ aut
 		return
 	}
 	for k, v := range body {
-		if (k == "telegram_token" || k == "cf_tunnel_secret") && v == "" {
+		if k == "telegram_token_set" || k == "cf_tunnel_secret_set" {
 			continue
 		}
-		if err := s.deps.Settings.Set(r.Context(), k, v); err != nil {
+		if (k == "telegram_token" || k == "cf_tunnel_secret") && strings.TrimSpace(v) == "" {
+			continue
+		}
+		if err := s.deps.Settings.Set(r.Context(), k, strings.TrimSpace(v)); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+	}
+	if s.deps.OnSettingsChanged != nil {
+		s.deps.OnSettingsChanged(r.Context())
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"saved": true})
 }
