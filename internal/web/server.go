@@ -54,6 +54,7 @@ type Deps struct {
 	Dispatcher *notify.Dispatcher
 	Tunnel            *tunnel.Client
 	OnSettingsChanged func(context.Context)
+	OnScriptsChanged  func()
 	OnRestart         func()
 }
 
@@ -342,11 +343,13 @@ func (s *Server) handleSystemRestart(w http.ResponseWriter, _ *http.Request, _ a
 
 func (s *Server) handleListScripts(w http.ResponseWriter, r *http.Request, _ auth.Session) {
 	rows, err := s.deps.Store.Read().QueryContext(r.Context(), `
-SELECT id, name, folder_path, entry_file, trigger_type, cron_expr, timezone, enabled, next_run_at,
-       inputs_schema_json, on_success_script_id, on_failure_script_id,
-       max_retries, retry_backoff_sec, anomaly_threshold_sec,
-       git_repo_url, git_branch, git_secret_id, last_synced_at
-FROM scripts ORDER BY id DESC`)
+SELECT s.id, s.name, s.folder_path, s.entry_file, s.trigger_type, s.cron_expr, s.timezone, s.enabled, s.next_run_at,
+       s.inputs_schema_json, s.on_success_script_id, s.on_failure_script_id,
+       s.max_retries, s.retry_backoff_sec, s.anomaly_threshold_sec,
+       s.git_repo_url, s.git_branch, s.git_secret_id, s.last_synced_at,
+       s.timeout_seconds, s.log_delivery,
+       COALESCE((SELECT e.id FROM executions e WHERE e.script_id = s.id AND e.status IN ('running','queued') ORDER BY e.id DESC LIMIT 1), 0)
+FROM scripts s ORDER BY s.id DESC`)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -373,6 +376,10 @@ FROM scripts ORDER BY id DESC`)
 		GitBranch           string `json:"git_branch"`
 		GitSecretID         *int64 `json:"git_secret_id,omitempty"`
 		LastSyncedAt        *int64 `json:"last_synced_at,omitempty"`
+		TimeoutSeconds      int    `json:"timeout_seconds"`
+		LogDelivery         string `json:"log_delivery"`
+		IsRunning           bool   `json:"is_running"`
+		RunningExecID       int64  `json:"running_exec_id,omitempty"`
 		Requirements        string `json:"requirements"`
 	}
 	var out []item
@@ -385,8 +392,10 @@ FROM scripts ORDER BY id DESC`)
 			&it.CronExpr, &it.Timezone, &en, &next, &it.InputsSchemaJSON,
 			&onSucc, &onFail, &it.MaxRetries, &it.RetryBackoffSec, &it.AnomalyThresholdSec,
 			&it.GitRepoURL, &it.GitBranch, &gitSec, &lastSync,
+			&it.TimeoutSeconds, &it.LogDelivery, &it.RunningExecID,
 		); err == nil {
 			it.Enabled = en == 1
+			it.IsRunning = it.RunningExecID > 0
 			if next.Valid {
 				v := next.Int64
 				it.NextRunAt = &v
@@ -427,9 +436,11 @@ func (s *Server) handleCreateScript(w http.ResponseWriter, r *http.Request, _ au
 		EntryFile   string `json:"entry_file"`
 		TriggerType string `json:"trigger_type"`
 		CronExpr    string `json:"cron_expr"`
-		Timezone     string `json:"timezone"`
-		Code         string `json:"code"`
-		Requirements string `json:"requirements"`
+		Timezone       string `json:"timezone"`
+		Code           string `json:"code"`
+		Requirements   string `json:"requirements"`
+		TimeoutSeconds int    `json:"timeout_seconds"`
+		LogDelivery    string `json:"log_delivery"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid json")
@@ -463,7 +474,7 @@ func (s *Server) handleCreateScript(w http.ResponseWriter, r *http.Request, _ au
 			}
 		}
 		if strings.TrimSpace(req.Requirements) != "" {
-			if _, err := s.deps.Files.WriteStream(path.Join(relFolder, "requirements.txt"), strings.NewReader(strings.TrimSpace(req.Requirements)+ "\n")); err != nil {
+			if _, err := s.deps.Files.WriteStream(path.Join(relFolder, "requirements.txt"), strings.NewReader(strings.TrimSpace(req.Requirements)+"\n")); err != nil {
 				writeError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
@@ -479,12 +490,17 @@ func (s *Server) handleCreateScript(w http.ResponseWriter, r *http.Request, _ au
 		webhookHash = hex.EncodeToString(sum[:])
 	}
 
+	if req.TimeoutSeconds < 0 {
+		req.TimeoutSeconds = 0
+	}
+	req.LogDelivery = normalizeLogDelivery(req.LogDelivery)
+
 	absFolder := filepath.Join(s.deps.DataDir, filepath.FromSlash(relFolder))
 	now := time.Now().UTC().Unix()
 	res, err := s.deps.Store.Write().ExecContext(r.Context(), `
-INSERT INTO scripts (name, folder_path, entry_file, trigger_type, cron_expr, timezone, webhook_token_hash, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		req.Name, absFolder, req.EntryFile, req.TriggerType, req.CronExpr, req.Timezone, webhookHash, now, now,
+INSERT INTO scripts (name, folder_path, entry_file, trigger_type, cron_expr, timezone, webhook_token_hash, timeout_seconds, log_delivery, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		req.Name, absFolder, req.EntryFile, req.TriggerType, req.CronExpr, req.Timezone, webhookHash, req.TimeoutSeconds, req.LogDelivery, now, now,
 	)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
@@ -495,7 +511,19 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	if webhookToken != "" {
 		resp["webhook_token"] = webhookToken
 	}
+	if s.deps.OnScriptsChanged != nil {
+		s.deps.OnScriptsChanged()
+	}
 	writeJSON(w, http.StatusCreated, resp)
+}
+
+func normalizeLogDelivery(raw string) string {
+	switch strings.TrimSpace(raw) {
+	case "file_html", "file_md", "none":
+		return strings.TrimSpace(raw)
+	default:
+		return "file_html"
+	}
 }
 
 func (s *Server) handleRunScript(w http.ResponseWriter, r *http.Request, _ auth.Session) {
@@ -542,6 +570,9 @@ func (s *Server) handleDeleteScript(w http.ResponseWriter, r *http.Request, _ au
 	_, _ = s.deps.Store.Write().ExecContext(r.Context(), `DELETE FROM scripts WHERE id = ?`, id)
 	if s.deps.Files != nil && name != "" {
 		_ = s.deps.Files.Delete(path.Join("scripts", name))
+	}
+	if s.deps.OnScriptsChanged != nil {
+		s.deps.OnScriptsChanged()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }

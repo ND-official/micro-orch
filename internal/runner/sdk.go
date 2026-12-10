@@ -15,16 +15,18 @@ import (
 var embeddedOrchSDK []byte
 
 const (
-	OrchEventPrefix        = "::ORCH_EVT::"
-	MaxMidRunNotifyPerMin  = 5
+	OrchEventPrefix       = "::ORCH_EVT::"
+	MaxMidRunNotifyPerMin = 5
 )
 
 // OrchEvent represents a structured protocol event emitted by Python `import orch`.
 type OrchEvent struct {
-	Type    string `json:"t"` // "progress", "notify", "output"
+	Type    string `json:"t"` // "progress", "notify", "output", "ask"
+	ID      string `json:"id"`
 	Percent int    `json:"p"`
 	Message string `json:"m"`
 	File    string `json:"f"`
+	Timeout int    `json:"timeout"`
 }
 
 // EnsureSDK writes the embedded orch.py helper into <dataDir>/_sdk/orch.py so every

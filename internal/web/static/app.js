@@ -819,6 +819,21 @@
           <span>Cron Expression (only if Trigger = Cron)</span>
           <input name="cron_expr" placeholder="0 8 * * 1,3,5  (8:00 AM Mon/Wed/Fri)">
         </label>
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Execution Timeout (minutes, 0 = none)</span>
+            <input name="timeout_minutes" type="number" min="0" value="0" placeholder="e.g. 10">
+          </label>
+          <label class="field">
+            <span>Log Delivery Format</span>
+            <select name="log_delivery">
+              <option value="file_html" selected>HTML File (.html) — Default</option>
+              <option value="file_md">Markdown File (.md)</option>
+              <option value="link" disabled>Via Link (Disabled for now)</option>
+              <option value="none">Summary Only (No Log File)</option>
+            </select>
+          </label>
+        </div>
         <label class="field">
           <span>Python Packages (optional — <code>requirements.txt</code>, isolated per script via <code>uv</code>)</span>
           <textarea name="requirements" rows="3" placeholder="requests==2.32.3&#10;beautifulsoup4&#10;pandas"></textarea>
@@ -845,7 +860,10 @@ orch.progress(100, "Completed successfully")
       e.preventDefault();
       try {
         const fd = new FormData(e.target);
-        const res = await api("/api/scripts", { method: "POST", body: JSON.stringify(Object.fromEntries(fd)) });
+        const payload = Object.fromEntries(fd);
+        payload.timeout_seconds = Math.max(0, Math.round(Number(payload.timeout_minutes || 0) * 60));
+        delete payload.timeout_minutes;
+        const res = await api("/api/scripts", { method: "POST", body: JSON.stringify(payload) });
         closeModal();
         loadScripts();
         if (res.webhook_token) {
@@ -873,7 +891,15 @@ orch.progress(100, "Completed successfully")
     return "";
   }
 
+  let scriptsPollTimer = null;
+  function logDeliveryLabel(d) {
+    if (d === "file_md") return ".md";
+    if (d === "none") return "no-file";
+    return ".html";
+  }
+
   async function loadScripts() {
+    if (scriptsPollTimer) { clearTimeout(scriptsPollTimer); scriptsPollTimer = null; }
     scriptsCache = (await api("/api/scripts")) || [];
     if (!scriptsCache.length) {
       let tpls = [];
@@ -911,6 +937,8 @@ orch.progress(100, "Completed successfully")
               <strong>${escapeHTML(s.name)}</strong>
               <span class="badge ${triggerBadgeClass(s.trigger_type)}">${escapeHTML(s.trigger_type)}</span>
               ${s.cron_expr ? `<span class="badge">⏰ ${escapeHTML(s.cron_expr)}</span>` : ""}
+              ${s.timeout_seconds > 0 ? `<span class="badge">⏱ ${Math.max(1, Math.round(s.timeout_seconds / 60))}m</span>` : ""}
+              <span class="badge">📄 ${logDeliveryLabel(s.log_delivery)}</span>
               ${s.max_retries > 0 ? `<span class="badge amber">↻ ${s.max_retries} retries</span>` : ""}
               ${s.git_repo_url ? `<span class="badge violet">⎇ ${escapeHTML(s.git_branch || "main")}</span>` : ""}
             </div>
@@ -923,13 +951,21 @@ orch.progress(100, "Completed successfully")
           </div>
         </div>
         <div class="row gap wrap">
-          <button class="btn primary sm" onclick="window._runScript(${s.id})">▶ Run Now</button>
+          ${s.is_running
+            ? `<button class="btn running sm" data-run-btn="${s.id}" onclick="window._openLiveTerminal(${s.running_exec_id}, '${escapeHTML(s.name)}')"><span class="pulse-dot"></span> Running…</button>`
+            : `<button class="btn primary sm" data-run-btn="${s.id}" onclick="window._runScript(${s.id})">▶ Run Now</button>`}
           <button class="btn sm" onclick="window._configScript(${s.id})">Configure</button>
           ${s.git_repo_url ? `<button class="btn sm" onclick="window._syncGit(${s.id})">Sync Git</button>` : ""}
           <button class="btn danger sm" onclick="window._delScript(${s.id})">Delete</button>
         </div>
       </div>
     `).join("");
+
+    if (scriptsCache.some((x) => x.is_running) && currentTab === "scripts") {
+      scriptsPollTimer = setTimeout(() => {
+        if (currentTab === "scripts") loadScripts();
+      }, 3000);
+    }
   }
 
   window._configScript = (id) => {
@@ -956,6 +992,19 @@ orch.progress(100, "Completed successfully")
           <label class="field">
             <span>Timezone</span>
             <input name="timezone" value="${escapeHTML(s.timezone || "UTC")}">
+          </label>
+          <label class="field">
+            <span>Execution Timeout (minutes, 0 = none)</span>
+            <input name="timeout_minutes" type="number" min="0" value="${s.timeout_seconds ? Math.max(1, Math.round(s.timeout_seconds / 60)) : 0}" placeholder="e.g. 10">
+          </label>
+          <label class="field">
+            <span>Log Delivery Format</span>
+            <select name="log_delivery">
+              <option value="file_html" ${(!s.log_delivery || s.log_delivery === "file_html") ? "selected" : ""}>HTML File (.html) — Default</option>
+              <option value="file_md" ${s.log_delivery === "file_md" ? "selected" : ""}>Markdown File (.md)</option>
+              <option value="link" disabled>Via Link (Disabled for now)</option>
+              <option value="none" ${s.log_delivery === "none" ? "selected" : ""}>Summary Only (No Log File)</option>
+            </select>
           </label>
           <label class="field">
             <span>Auto-Retry Count (0–5)</span>
@@ -1027,6 +1076,8 @@ orch.progress(100, "Completed successfully")
             on_failure_script_id: toOptInt(f.on_failure_script_id.value),
             git_repo_url: f.git_repo_url.value.trim(),
             git_branch: f.git_branch.value.trim() || "main",
+            timeout_seconds: Math.max(0, Math.round(Number(f.timeout_minutes.value || 0) * 60)),
+            log_delivery: f.log_delivery.value || "file_html",
             inputs_schema_json: f.inputs_schema_json.value.trim() || "[]",
             requirements: f.requirements.value,
           }),
@@ -1075,6 +1126,7 @@ orch.progress(100, "Completed successfully")
         try {
           const res = await api(`/api/scripts/${id}/run`, { method: "POST", body: JSON.stringify({ inputs }) });
           closeModal();
+          loadScripts();
           window._openLiveTerminal(res.execution_id, sc.name);
         } catch (err) {
           toast(err.message, "error");
@@ -1083,10 +1135,19 @@ orch.progress(100, "Completed successfully")
       return;
     }
 
+    const btn = document.querySelector(`[data-run-btn="${id}"]`);
+    if (btn) {
+      btn.classList.remove("primary");
+      btn.classList.add("running");
+      btn.disabled = true;
+      btn.innerHTML = `<span class="pulse-dot"></span> Running…`;
+    }
     try {
       const res = await api(`/api/scripts/${id}/run`, { method: "POST" });
+      loadScripts();
       window._openLiveTerminal(res.execution_id, sc ? sc.name : `Script #${id}`);
     } catch (err) {
+      loadScripts();
       toast(err.message, "error");
     }
   };

@@ -44,6 +44,8 @@ type ExecutionResult struct {
 	MaxRetries    int
 	IsFinal       bool
 	OutputFiles   []string
+	LogDelivery   string
+	ErrorsOnly    bool
 }
 
 // EnqueueOptions specifies full parameters for queuing an execution (inputs, retries, chaining).
@@ -83,6 +85,7 @@ type PoolConfig struct {
 	Broker             *LogBroker
 	ValidateOutputPath func(rawPath string) (string, error)
 	OnMidRunNotify     func(execID int64, scriptName, message string)
+	OnAsk              func(ctx context.Context, execID int64, scriptName, questionID, question string, timeout time.Duration) (string, error)
 	OnAnomalyAlert     func(execID int64, scriptName string, elapsed, threshold time.Duration)
 	OnComplete         func(ExecutionResult)
 }
@@ -103,6 +106,7 @@ type Pool struct {
 	broker             *LogBroker
 	validateOutputPath func(string) (string, error)
 	onMidRunNotify     func(int64, string, string)
+	onAsk              func(context.Context, int64, string, string, string, time.Duration) (string, error)
 	onAnomalyAlert     func(int64, string, time.Duration, time.Duration)
 	onComplete         func(ExecutionResult)
 
@@ -161,6 +165,7 @@ func NewPool(store *db.DB, vault *secrets.Vault, cfg PoolConfig) (*Pool, error) 
 		broker:             broker,
 		validateOutputPath: cfg.ValidateOutputPath,
 		onMidRunNotify:     cfg.OnMidRunNotify,
+		onAsk:              cfg.OnAsk,
 		onAnomalyAlert:     cfg.OnAnomalyAlert,
 		onComplete:         cfg.OnComplete,
 		wakeCh:             make(chan struct{}, 1),
@@ -382,6 +387,8 @@ type claimedJob struct {
 	inputsUsedJSON      string
 	attemptNumber       int
 	chainDepth          int
+	logDelivery         string
+	errorsOnly          bool
 }
 
 // claimNextQueued atomically transitions the oldest due queued execution to running.
@@ -394,12 +401,14 @@ func (p *Pool) claimNextQueued(ctx context.Context) (claimedJob, bool, error) {
 
 	nowUnix := time.Now().UTC().Unix()
 	var job claimedJob
+	var errorsOnlyInt int
 	err = tx.QueryRowContext(ctx, `
 SELECT
 	e.id, s.id, s.name, s.folder_path, s.entry_file, s.trigger_type, e.trigger_source,
 	s.timeout_seconds, s.memory_limit_mb, s.max_retries, s.retry_backoff_sec,
 	s.anomaly_threshold_sec, s.on_success_script_id, s.on_failure_script_id,
-	e.inputs_used_json, e.attempt_number, e.chain_depth
+	e.inputs_used_json, e.attempt_number, e.chain_depth,
+	s.log_delivery, s.errors_only
 FROM executions e
 JOIN scripts s ON s.id = e.script_id
 WHERE e.status = 'queued' AND e.scheduled_at <= ?
@@ -411,6 +420,7 @@ LIMIT 1`, nowUnix,
 		&job.maxRetries, &job.retryBackoffSec, &job.anomalyThresholdSec,
 		&job.onSuccessScriptID, &job.onFailureScriptID,
 		&job.inputsUsedJSON, &job.attemptNumber, &job.chainDepth,
+		&job.logDelivery, &errorsOnlyInt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return claimedJob{}, false, nil
@@ -418,6 +428,7 @@ LIMIT 1`, nowUnix,
 	if err != nil {
 		return claimedJob{}, false, err
 	}
+	job.errorsOnly = errorsOnlyInt == 1
 
 	logPath := filepath.Join(p.logsDir, fmt.Sprintf("%d.log", job.execID))
 	if _, err := tx.ExecContext(ctx, `
@@ -443,6 +454,9 @@ func (p *Pool) executeJob(poolCtx context.Context, job claimedJob) {
 	logPath := filepath.Join(p.logsDir, fmt.Sprintf("%d.log", job.execID))
 	summaryPath := filepath.Join(p.tempDir, fmt.Sprintf("summary-%d.md", job.execID))
 	defer os.Remove(summaryPath)
+	askDir := filepath.Join(p.tempDir, fmt.Sprintf("ask-%d", job.execID))
+	_ = os.MkdirAll(askDir, 0o700)
+	defer os.RemoveAll(askDir)
 
 	p.mu.Lock()
 	meta := p.metas[job.execID]
@@ -515,6 +529,30 @@ func (p *Pool) executeJob(poolCtx context.Context, job claimedJob) {
 				if p.onMidRunNotify != nil && ev.Message != "" && notifyLimiter.Allow() {
 					go p.onMidRunNotify(job.execID, job.scriptName, ev.Message)
 				}
+			case "ask":
+				if p.onAsk != nil && ev.ID != "" && ev.Message != "" {
+					safeID := sanitizeAskID(ev.ID)
+					if safeID != "" {
+						tmo := time.Duration(ev.Timeout) * time.Second
+						if tmo < 10*time.Second {
+							tmo = 5 * time.Minute
+						}
+						if tmo > 30*time.Minute {
+							tmo = 30 * time.Minute
+						}
+						go func(qid, qmsg string, timeout time.Duration) {
+							ans, err := p.onAsk(runCtx, job.execID, job.scriptName, qid, qmsg, timeout)
+							if err != nil {
+								return
+							}
+							tmp := filepath.Join(askDir, qid+".tmp")
+							dst := filepath.Join(askDir, qid+".ans")
+							if os.WriteFile(tmp, []byte(ans), 0o600) == nil {
+								_ = os.Rename(tmp, dst)
+							}
+						}(safeID, ev.Message, tmo)
+					}
+				}
 			case "output":
 				if ev.File != "" {
 					validPath := ev.File
@@ -567,6 +605,7 @@ func (p *Pool) executeJob(poolCtx context.Context, job claimedJob) {
 		"PYTHONUNBUFFERED=1",
 		"PYTHONPATH="+pyPath,
 		"ORCH_SUMMARY_FILE="+summaryPath,
+		"ORCH_ASK_DIR="+askDir,
 		fmt.Sprintf("ORCH_EXECUTION_ID=%d", job.execID),
 		fmt.Sprintf("ORCH_SCRIPT_ID=%d", job.scriptID),
 	)
@@ -741,6 +780,21 @@ WHERE id = ?`,
 			MaxRetries:    job.maxRetries,
 			IsFinal:       !willRetry,
 			OutputFiles:   outputFiles,
+			LogDelivery:   job.logDelivery,
+			ErrorsOnly:    job.errorsOnly,
 		})
 	}
+}
+
+func sanitizeAskID(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+			b.WriteRune(r)
+		}
+		if b.Len() >= 24 {
+			break
+		}
+	}
+	return b.String()
 }

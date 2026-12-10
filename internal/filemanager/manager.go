@@ -208,6 +208,28 @@ func (m *Manager) WriteStream(relPath string, r io.Reader) (int64, error) {
 	return n, nil
 }
 
+// OpenFileRead opens a non-directory file inside os.Root and returns its base name, size, and ReadCloser.
+func (m *Manager) OpenFileRead(relPath string) (string, int64, io.ReadCloser, error) {
+	clean, err := sanitizeWorkspacePath(relPath)
+	if err != nil {
+		return "", 0, nil, err
+	}
+	f, err := m.root.Open(clean)
+	if err != nil {
+		return "", 0, nil, fmt.Errorf("filemanager: open %q: %w", clean, err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return "", 0, nil, fmt.Errorf("filemanager: stat %q: %w", clean, err)
+	}
+	if info.IsDir() {
+		_ = f.Close()
+		return "", 0, nil, fmt.Errorf("filemanager: %q is a directory", clean)
+	}
+	return path.Base(clean), info.Size(), f, nil
+}
+
 // ReadStream streams relPath directly to w using fixed 32 KB chunks.
 func (m *Manager) ReadStream(relPath string, w io.Writer) (int64, error) {
 	clean, err := sanitizeWorkspacePath(relPath)

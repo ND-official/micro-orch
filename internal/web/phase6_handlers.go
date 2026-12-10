@@ -61,8 +61,8 @@ func (s *Server) handleCreateFromTemplate(w http.ResponseWriter, r *http.Request
 	res, err := s.deps.Store.Write().ExecContext(r.Context(), `
 INSERT INTO scripts (
 	name, folder_path, entry_file, trigger_type, cron_expr, timezone,
-	inputs_schema_json, created_at, updated_at
-) VALUES (?, ?, 'main.py', ?, ?, 'UTC', ?, ?, ?)`,
+	inputs_schema_json, log_delivery, created_at, updated_at
+) VALUES (?, ?, 'main.py', ?, ?, 'UTC', ?, 'file_html', ?, ?)`,
 		name, absFolder, tpl.TriggerType, tpl.CronExpr, tpl.InputsSchemaJSON, now, now,
 	)
 	if err != nil {
@@ -70,6 +70,9 @@ INSERT INTO scripts (
 		return
 	}
 	id, _ := res.LastInsertId()
+	if s.deps.OnScriptsChanged != nil {
+		s.deps.OnScriptsChanged()
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id":          id,
 		"name":        name,
@@ -97,6 +100,8 @@ func (s *Server) handleUpdateScriptConfig(w http.ResponseWriter, r *http.Request
 		GitRepoURL          string `json:"git_repo_url"`
 		GitBranch           string  `json:"git_branch"`
 		GitSecretID         *int64  `json:"git_secret_id"`
+		TimeoutSeconds      int     `json:"timeout_seconds"`
+		LogDelivery         string  `json:"log_delivery"`
 		Requirements        *string `json:"requirements"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
@@ -140,17 +145,24 @@ func (s *Server) handleUpdateScriptConfig(w http.ResponseWriter, r *http.Request
 		req.Timezone = "UTC"
 	}
 
+	if req.TimeoutSeconds < 0 {
+		req.TimeoutSeconds = 0
+	}
+	req.LogDelivery = normalizeLogDelivery(req.LogDelivery)
+
 	_, err = s.deps.Store.Write().ExecContext(r.Context(), `
 UPDATE scripts SET
 	trigger_type = ?, cron_expr = ?, timezone = ?,
 	inputs_schema_json = ?, on_success_script_id = ?, on_failure_script_id = ?,
 	max_retries = ?, retry_backoff_sec = ?, anomaly_threshold_sec = ?,
-	git_repo_url = ?, git_branch = ?, git_secret_id = ?, updated_at = ?
+	git_repo_url = ?, git_branch = ?, git_secret_id = ?,
+	timeout_seconds = ?, log_delivery = ?, next_run_at = NULL, updated_at = ?
 WHERE id = ?`,
 		req.TriggerType, req.CronExpr, req.Timezone,
 		req.InputsSchemaJSON, req.OnSuccessScriptID, req.OnFailureScriptID,
 		req.MaxRetries, req.RetryBackoffSec, req.AnomalyThresholdSec,
-		req.GitRepoURL, req.GitBranch, req.GitSecretID, time.Now().UTC().Unix(), id,
+		req.GitRepoURL, req.GitBranch, req.GitSecretID,
+		req.TimeoutSeconds, req.LogDelivery, time.Now().UTC().Unix(), id,
 	)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -164,7 +176,7 @@ WHERE id = ?`,
 			if trimmed == "" {
 				_ = s.deps.Files.Delete(reqRel)
 			} else {
-				_, _ = s.deps.Files.WriteStream(reqRel, strings.NewReader(trimmed+ "\n"))
+				_, _ = s.deps.Files.WriteStream(reqRel, strings.NewReader(trimmed+"\n"))
 			}
 		}
 	}

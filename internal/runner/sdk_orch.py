@@ -3,6 +3,8 @@
 import json
 import os
 import sys
+import time
+import uuid
 
 _EVT_PREFIX = "::ORCH_EVT::"
 
@@ -33,6 +35,36 @@ def summary(markdown_text: str) -> None:
 def notify(message: str) -> None:
     """Send a rate-limited mid-run alert via configured notification channels."""
     _emit({"t": "notify", "m": str(message)[:512]})
+
+
+def ask(question: str, timeout: int = 300, default: str = "") -> str:
+    """Ask the user an interactive question via Telegram and pause until they reply.
+
+    Returns the user's reply string, or `default` if Telegram is not configured
+    or the timeout (in seconds, 10..1800) expires before a reply arrives.
+    """
+    ask_dir = os.environ.get("ORCH_ASK_DIR", "")
+    if not ask_dir:
+        return default
+    tmo = max(10, min(1800, int(timeout)))
+    qid = uuid.uuid4().hex[:10]
+    ans_path = os.path.join(ask_dir, f"{qid}.ans")
+    _emit({"t": "ask", "id": qid, "m": str(question)[:1000], "timeout": tmo})
+    deadline = time.monotonic() + tmo
+    while time.monotonic() < deadline:
+        if os.path.exists(ans_path):
+            try:
+                with open(ans_path, "r", encoding="utf-8") as f:
+                    val = f.read()
+                try:
+                    os.remove(ans_path)
+                except OSError:
+                    pass
+                return val
+            except OSError:
+                pass
+        time.sleep(0.25)
+    return default
 
 
 def save_output(filepath: str) -> None:
