@@ -24,7 +24,7 @@
         </div>
       </div>
 
-      <p class="auth-hint">Sign in with your Admin credentials and 6-digit Authenticator TOTP code (or a recovery code).</p>
+      <p class="auth-hint">Sign in with your Admin username and master password. Enter your 6-digit Authenticator code if 2FA is enabled.</p>
 
       <form id="login-form" class="stack-md">
         <label class="field">
@@ -37,7 +37,7 @@
         </label>
         <label class="field">
           <span>2FA TOTP / Recovery Code</span>
-          <input id="login-totp" placeholder="6-digit code or XXXX-XXXX-XXXX" required autocomplete="one-time-code">
+          <input id="login-totp" placeholder="6-digit code (leave blank if 2FA not enabled)" autocomplete="one-time-code">
         </label>
         <button type="submit" class="btn primary full lg-btn" id="login-submit">Sign In to Control Panel</button>
         <p id="login-error" class="err-text"></p>
@@ -293,16 +293,17 @@
         <section id="tab-settings" class="tab-panel hidden">
           <div class="page-head">
             <div>
-              <h1>System Settings</h1>
-              <p class="muted">Tune worker concurrency, low-RAM safeguards, timezone, and optional external notification/tunnel integrations.</p>
+              <h1>System Settings &amp; Security</h1>
+              <p class="muted">Configure runtime limits, timezone, Telegram alerts, admin credentials, and Authenticator QR 2FA. Changes apply immediately.</p>
             </div>
           </div>
 
+          <!-- Runtime, Timezone, Notifications & Tunnel Form -->
           <form id="settings-form" class="settings-grid mt">
             <div class="card stack-md">
               <div class="card-section-head">
-                <h3>Runtime &amp; Resource Limits</h3>
-                <p class="muted sm-text">Control how Micro-Orch protects your VPS memory and schedules jobs.</p>
+                <h3>Runtime, Limits &amp; Timezone</h3>
+                <p class="muted sm-text">Control VPS memory safeguards and default scheduling timezone.</p>
               </div>
               <label class="field">
                 <span>Max Concurrent Python Scripts</span>
@@ -313,37 +314,98 @@
                 <input name="protection_2gb" type="checkbox">
                 <div>
                   <strong>2 GB RAM Protection Mode</strong>
-                  <div class="muted sm-text">Enables <code>GOMEMLIMIT=24MiB</code>, aggressive Go GC, 30s metric intervals, and cgroup memory caps.</div>
+                  <div class="muted sm-text">Enables <code>GOMEMLIMIT=24MiB</code>, aggressive Go GC, 30s metric intervals, and cgroup caps.</div>
                 </div>
               </label>
               <label class="field">
                 <span>Global Timezone</span>
-                <input name="timezone" placeholder="UTC or Asia/Colombo">
-                <small class="field-hint">IANA timezone used for cron schedules (e.g., <code>Asia/Colombo</code>, <code>UTC</code>).</small>
+                <select name="timezone" id="settings-timezone">
+                  <option value="UTC">UTC (Coordinated Universal Time)</option>
+                  <optgroup label="Asia">
+                    <option value="Asia/Colombo">Asia/Colombo (Sri Lanka, UTC+5:30)</option>
+                    <option value="Asia/Kolkata">Asia/Kolkata (India, UTC+5:30)</option>
+                    <option value="Asia/Dubai">Asia/Dubai (UAE, UTC+4)</option>
+                    <option value="Asia/Karachi">Asia/Karachi (Pakistan, UTC+5)</option>
+                    <option value="Asia/Dhaka">Asia/Dhaka (Bangladesh, UTC+6)</option>
+                    <option value="Asia/Bangkok">Asia/Bangkok (Thailand, UTC+7)</option>
+                    <option value="Asia/Jakarta">Asia/Jakarta (Indonesia, UTC+7)</option>
+                    <option value="Asia/Singapore">Asia/Singapore (UTC+8)</option>
+                    <option value="Asia/Kuala_Lumpur">Asia/Kuala_Lumpur (Malaysia, UTC+8)</option>
+                    <option value="Asia/Hong_Kong">Asia/Hong_Kong (UTC+8)</option>
+                    <option value="Asia/Shanghai">Asia/Shanghai (China, UTC+8)</option>
+                    <option value="Asia/Tokyo">Asia/Tokyo (Japan, UTC+9)</option>
+                    <option value="Asia/Seoul">Asia/Seoul (South Korea, UTC+9)</option>
+                    <option value="Asia/Riyadh">Asia/Riyadh (Saudi Arabia, UTC+3)</option>
+                  </optgroup>
+                  <optgroup label="Europe">
+                    <option value="Europe/London">Europe/London (UK)</option>
+                    <option value="Europe/Dublin">Europe/Dublin (Ireland)</option>
+                    <option value="Europe/Paris">Europe/Paris (France)</option>
+                    <option value="Europe/Berlin">Europe/Berlin (Germany)</option>
+                    <option value="Europe/Amsterdam">Europe/Amsterdam (Netherlands)</option>
+                    <option value="Europe/Madrid">Europe/Madrid (Spain)</option>
+                    <option value="Europe/Rome">Europe/Rome (Italy)</option>
+                    <option value="Europe/Zurich">Europe/Zurich (Switzerland)</option>
+                    <option value="Europe/Stockholm">Europe/Stockholm (Sweden)</option>
+                    <option value="Europe/Warsaw">Europe/Warsaw (Poland)</option>
+                    <option value="Europe/Istanbul">Europe/Istanbul (Turkey)</option>
+                    <option value="Europe/Moscow">Europe/Moscow (Russia)</option>
+                  </optgroup>
+                  <optgroup label="Americas">
+                    <option value="America/New_York">America/New_York (US Eastern)</option>
+                    <option value="America/Chicago">America/Chicago (US Central)</option>
+                    <option value="America/Denver">America/Denver (US Mountain)</option>
+                    <option value="America/Los_Angeles">America/Los_Angeles (US Pacific)</option>
+                    <option value="America/Toronto">America/Toronto (Canada Eastern)</option>
+                    <option value="America/Vancouver">America/Vancouver (Canada Pacific)</option>
+                    <option value="America/Mexico_City">America/Mexico_City</option>
+                    <option value="America/Sao_Paulo">America/Sao_Paulo (Brazil)</option>
+                    <option value="America/Argentina/Buenos_Aires">America/Buenos_Aires</option>
+                  </optgroup>
+                  <optgroup label="Australia &amp; Pacific">
+                    <option value="Australia/Sydney">Australia/Sydney</option>
+                    <option value="Australia/Melbourne">Australia/Melbourne</option>
+                    <option value="Australia/Perth">Australia/Perth</option>
+                    <option value="Pacific/Auckland">Pacific/Auckland (New Zealand)</option>
+                  </optgroup>
+                  <optgroup label="Africa">
+                    <option value="Africa/Cairo">Africa/Cairo</option>
+                    <option value="Africa/Johannesburg">Africa/Johannesburg</option>
+                    <option value="Africa/Lagos">Africa/Lagos</option>
+                    <option value="Africa/Nairobi">Africa/Nairobi</option>
+                  </optgroup>
+                </select>
+                <small class="field-hint">Used as the default timezone for Cron schedules.</small>
               </label>
             </div>
 
             <div class="card stack-md">
               <div class="card-section-head">
-                <h3>Telegram Notifications (Optional)</h3>
-                <p class="muted sm-text">Receive run alerts and control scripts via Telegram without opening firewall ports.</p>
+                <div class="row between wrap">
+                  <h3>Telegram Notifications</h3>
+                  <span id="tg-token-badge" class="badge">Not Configured</span>
+                </div>
+                <p class="muted sm-text">Receive script completion &amp; failure alerts on Telegram. Hot-reloads immediately on Save.</p>
               </div>
               <label class="field">
                 <span>Telegram Bot Token</span>
-                <input name="telegram_token" type="password" placeholder="Leave blank to keep existing token">
-                <small class="field-hint">Create a bot via <code>@BotFather</code> and paste the HTTP API token here.</small>
+                <input name="telegram_token" type="password" placeholder="Paste new token (leave blank to keep saved token)">
+                <small class="field-hint">Create a bot via <code>@BotFather</code> and send <code>/start</code> to your bot before testing.</small>
               </label>
               <label class="field">
                 <span>Authorized Telegram User ID</span>
                 <input name="telegram_chat_id" placeholder="Numeric User ID (e.g., 123456789)">
-                <small class="field-hint">Find your numeric ID via <code>@userinfobot</code>. Only this user can interact with your bot.</small>
+                <small class="field-hint">Find your numeric ID via <code>@userinfobot</code>.</small>
               </label>
+              <div class="row gap wrap">
+                <button type="button" id="btn-test-notify" class="btn sm">Send Test Message</button>
+              </div>
             </div>
 
             <div class="card stack-md settings-full">
               <div class="card-section-head">
                 <h3>Temporary Log Tunnel — Cloudflare Worker (Optional)</h3>
-                <p class="muted sm-text">Only needed if you want to share temporary read-only HTTPS log links externally. Skip this if you view logs in the dashboard.</p>
+                <p class="muted sm-text">Optional: only needed if you want to share temporary external HTTPS log links.</p>
               </div>
               <label class="field">
                 <span>Cloudflare Worker URL</span>
@@ -355,6 +417,67 @@
               </div>
             </div>
           </form>
+
+          <!-- Security: Admin Account & 2FA QR Code -->
+          <div class="settings-grid mt">
+            <!-- Admin Account Update -->
+            <form id="account-form" class="card stack-md">
+              <div class="card-section-head">
+                <h3>Admin Account &amp; Password</h3>
+                <p class="muted sm-text">Update your login username or master password safely.</p>
+              </div>
+              <label class="field">
+                <span>Current Master Password (required)</span>
+                <input name="current_password" type="password" required placeholder="Enter current password">
+              </label>
+              <label class="field">
+                <span>New Username</span>
+                <input name="new_username" id="acct-username" placeholder="Leave unchanged or enter new username">
+              </label>
+              <label class="field">
+                <span>New Master Password (optional, min 10 chars)</span>
+                <input name="new_password" type="password" minlength="10" placeholder="Leave blank to keep current password">
+              </label>
+              <div class="row between wrap">
+                <span id="account-msg" class="muted sm-text"></span>
+                <button type="submit" class="btn primary sm">Update Account</button>
+              </div>
+            </form>
+
+            <!-- 2FA Authenticator QR Setup -->
+            <div class="card stack-md">
+              <div class="card-section-head">
+                <div class="row between wrap">
+                  <h3>2-Step Verification (Authenticator)</h3>
+                  <span id="twofa-status-badge" class="badge">Checking…</span>
+                </div>
+                <p class="muted sm-text" id="twofa-meta">Scan a QR code with Google Authenticator, Authy, or Bitwarden to protect your login.</p>
+              </div>
+
+              <div id="twofa-actions" class="row gap wrap">
+                <button type="button" id="btn-2fa-setup" class="btn primary sm">Setup 2FA via QR Code</button>
+                <button type="button" id="btn-2fa-disable" class="btn danger sm hidden">Disable 2FA</button>
+              </div>
+
+              <div id="twofa-setup-box" class="qr-panel hidden">
+                <div class="qr-box" id="twofa-qr"></div>
+                <div class="stack-md" style="flex:1;min-width:200px">
+                  <div class="sm-text muted">1. Scan this QR code with your Authenticator app (or enter the key manually):</div>
+                  <div class="row gap">
+                    <code id="twofa-secret-text" style="word-break:break-all"></code>
+                    <button type="button" id="btn-copy-2fa-secret" class="btn xs">Copy</button>
+                  </div>
+                  <form id="twofa-verify-form" class="stack">
+                    <label class="field">
+                      <span>2. Enter the 6-digit code shown in your app</span>
+                      <input id="twofa-verify-code" inputmode="numeric" maxlength="6" placeholder="123456" required>
+                    </label>
+                    <button type="submit" class="btn success sm">Verify &amp; Enable 2FA</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </div>
         </section>
       </main>
     </div>
@@ -371,6 +494,7 @@
     </div>
   </div>
 
+  <script src="/qr.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -92,6 +92,18 @@ func (sm *SessionManager) Validate(token string) (Session, bool) {
 	return sess, true
 }
 
+// UpdateUsername updates the username across all active sessions for userID.
+func (sm *SessionManager) UpdateUsername(userID int64, newUsername string) {
+	sm.mu.Lock()
+	for k, s := range sm.sessions {
+		if s.UserID == userID {
+			s.Username = newUsername
+			sm.sessions[k] = s
+		}
+	}
+	sm.mu.Unlock()
+}
+
 // Revoke removes a session token immediately.
 func (sm *SessionManager) Revoke(token string) {
 	if token == "" {

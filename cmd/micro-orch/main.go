@@ -171,6 +171,11 @@ func main() {
 		Files:      fm,
 		Dispatcher: dispatcher,
 		Tunnel:     tunnelClient,
+		OnSettingsChanged: func(reqCtx context.Context) {
+			dispatcher.SetDrivers(buildDrivers(reqCtx, settings)...)
+			prot := settings.Get(reqCtx, "protection_2gb", "false") == "true"
+			config.ApplyLowRAMRuntimeTuning(prot)
+		},
 		OnRestart: func() {
 			log.Println("Restart requested via dashboard; exiting cleanly for systemd Restart=always...")
 			stopSignals()
@@ -201,7 +206,7 @@ func main() {
 	_ = server.Shutdown(shutCtx)
 }
 
-func buildDispatcher(ctx context.Context, settings *config.SettingsStore) *notify.Dispatcher {
+func buildDrivers(ctx context.Context, settings *config.SettingsStore) []notify.Driver {
 	var drivers []notify.Driver
 	if tok := settings.Get(ctx, "telegram_token", ""); tok != "" {
 		chatID, _ := strconv.ParseInt(settings.Get(ctx, "telegram_chat_id", "0"), 10, 64)
@@ -218,7 +223,11 @@ func buildDispatcher(ctx context.Context, settings *config.SettingsStore) *notif
 	if topic := settings.Get(ctx, "ntfy_topic_url", ""); topic != "" {
 		drivers = append(drivers, &notify.NtfyDriver{TopicURL: topic})
 	}
-	return notify.NewDispatcher(drivers...)
+	return drivers
+}
+
+func buildDispatcher(ctx context.Context, settings *config.SettingsStore) *notify.Dispatcher {
+	return notify.NewDispatcher(buildDrivers(ctx, settings)...)
 }
 
 func defaultDataDir() string {
