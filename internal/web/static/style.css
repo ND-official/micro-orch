@@ -973,3 +973,30 @@ textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-siz
   font-weight: 600;
   color: #34d399;
 }
+
+/* v1.0.3 Live Running Script Button */
+.btn.running {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #34d399;
+  font-weight: 600;
+}
+.btn.running:hover {
+  background: rgba(16, 185, 129, 0.26);
+  border-color: #10b981;
+}
+.pulse-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #10b981;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+  animation: orch-pulse 1.4s infinite;
+  margin-right: 4px;
+}
+@keyframes orch-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+  70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}

@@ -186,9 +186,10 @@ window.MicroOrchQR = (() => {
 
     // Alignment patterns
     const pos = ALIGN_POS[version];
-    for (const r of pos) {
-      for (const c of pos) {
-        if (isFunc[r][c]) continue;
+    for (let i = 0; i < pos.length; i++) {
+      for (let j = 0; j < pos.length; j++) {
+        if ((i === 0 && j === 0) || (i === 0 && j === pos.length - 1) || (i === pos.length - 1 && j === 0)) continue;
+        const r = pos[i], c = pos[j];
         for (let dr = -2; dr <= 2; dr++) {
           for (let dc = -2; dc <= 2; dc++) {
             const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
@@ -211,8 +212,10 @@ window.MicroOrchQR = (() => {
 
     // Reserve version info for v >= 7
     if (version >= 7) {
-      let rem = version;
-      for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+      let rem = version << 12;
+      for (let i = 5; i >= 0; i--) {
+        if (rem & (1 << (i + 12))) rem ^= 0x1f25 << i;
+      }
       const vbits = (version << 12) | rem;
       for (let i = 0; i < 18; i++) {
         const bit = ((vbits >>> i) & 1) !== 0;
@@ -260,8 +263,10 @@ window.MicroOrchQR = (() => {
     function writeFormat(mat, mask) {
       // EC Level M = 0b00
       const data5 = (0b00 << 3) | mask;
-      let rem = data5;
-      for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      let rem = data5 << 10;
+      for (let i = 4; i >= 0; i--) {
+        if (rem & (1 << (i + 10))) rem ^= 0x537 << i;
+      }
       const bits = ((data5 << 10) | rem) ^ 0x5412;
 
       for (let i = 0; i <= 5; i++) mat[8][i] = (bits >>> (14 - i)) & 1;
@@ -270,8 +275,8 @@ window.MicroOrchQR = (() => {
       mat[7][8] = (bits >>> 6) & 1;
       for (let i = 9; i < 15; i++) mat[14 - i][8] = (bits >>> (14 - i)) & 1;
 
-      for (let i = 0; i < 7; i++) mat[size - 1 - i][8] = (bits >>> (14 - i)) & 1;
-      for (let i = 7; i < 15; i++) mat[8][size - 15 + i] = (bits >>> (14 - i)) & 1;
+      for (let i = 0; i < 7; i++) mat[size - 1 - i][8] = (bits >>> i) & 1;
+      for (let i = 7; i < 15; i++) mat[8][size - 15 + i] = (bits >>> i) & 1;
     }
 
     function scorePenalty(mat) {

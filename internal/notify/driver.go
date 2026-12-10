@@ -55,6 +55,20 @@ func (d *Dispatcher) SetDrivers(drivers ...Driver) {
 	d.mu.Unlock()
 }
 
+// ClearTelegramHistory deletes tracked bot messages on any configured TelegramDriver.
+func (d *Dispatcher) ClearTelegramHistory(ctx context.Context) int {
+	d.mu.RLock()
+	drivers := append([]Driver(nil), d.drivers...)
+	d.mu.RUnlock()
+	total := 0
+	for _, drv := range drivers {
+		if tg, ok := drv.(*TelegramDriver); ok {
+			total += tg.ClearChatHistory(ctx)
+		}
+	}
+	return total
+}
+
 // Count returns how many notification drivers are enabled.
 func (d *Dispatcher) Count() int {
 	d.mu.RLock()
