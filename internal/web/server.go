@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -261,6 +262,8 @@ func (s *Server) handleMetricsOverview(w http.ResponseWriter, r *http.Request, _
 	var latest metrics.Sample
 	if len(samples) > 0 {
 		latest = samples[len(samples)-1]
+	} else if s.deps.Metrics != nil {
+		latest = s.deps.Metrics.Snapshot()
 	}
 
 	var ramPct, diskPct float64
@@ -290,8 +293,20 @@ func (s *Server) handleMetricsOverview(w http.ResponseWriter, r *http.Request, _
 		TotalRuns24h:  total24h,
 	})
 
+	var scriptsCount int
+	_ = s.deps.Store.Read().QueryRowContext(r.Context(), `SELECT COUNT(1) FROM scripts`).Scan(&scriptsCount)
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"health": health,
+		"latest": latest,
+		"host": map[string]any{
+			"cpu_cores":       runtime.NumCPU(),
+			"os":              runtime.GOOS,
+			"arch":            runtime.GOARCH,
+			"total_runs_24h":  total24h,
+			"failed_runs_24h": failed24h,
+			"scripts_count":   scriptsCount,
+		},
 		"services": map[string]bool{
 			"orchestrator": true,
 			"scheduler":    schedAlive,
@@ -315,7 +330,9 @@ func (s *Server) handleSystemRestart(w http.ResponseWriter, _ *http.Request, _ a
 func (s *Server) handleListScripts(w http.ResponseWriter, r *http.Request, _ auth.Session) {
 	rows, err := s.deps.Store.Read().QueryContext(r.Context(), `
 SELECT id, name, folder_path, entry_file, trigger_type, cron_expr, timezone, enabled, next_run_at,
-       inputs_schema_json, max_retries, retry_backoff_sec, git_repo_url, git_branch
+       inputs_schema_json, on_success_script_id, on_failure_script_id,
+       max_retries, retry_backoff_sec, anomaly_threshold_sec,
+       git_repo_url, git_branch, git_secret_id, last_synced_at
 FROM scripts ORDER BY id DESC`)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -324,35 +341,57 @@ FROM scripts ORDER BY id DESC`)
 	defer rows.Close()
 
 	type item struct {
-		ID               int64  `json:"id"`
-		Name             string `json:"name"`
-		FolderPath       string `json:"folder_path"`
-		EntryFile        string `json:"entry_file"`
-		TriggerType      string `json:"trigger_type"`
-		CronExpr         string `json:"cron_expr"`
-		Timezone         string `json:"timezone"`
-		Enabled          bool   `json:"enabled"`
-		NextRunAt        *int64 `json:"next_run_at,omitempty"`
-		InputsSchemaJSON string `json:"inputs_schema_json"`
-		MaxRetries       int    `json:"max_retries"`
-		RetryBackoffSec  int    `json:"retry_backoff_sec"`
-		GitRepoURL       string `json:"git_repo_url"`
-		GitBranch        string `json:"git_branch"`
+		ID                  int64  `json:"id"`
+		Name                string `json:"name"`
+		FolderPath          string `json:"folder_path"`
+		EntryFile           string `json:"entry_file"`
+		TriggerType         string `json:"trigger_type"`
+		CronExpr            string `json:"cron_expr"`
+		Timezone            string `json:"timezone"`
+		Enabled             bool   `json:"enabled"`
+		NextRunAt           *int64 `json:"next_run_at,omitempty"`
+		InputsSchemaJSON    string `json:"inputs_schema_json"`
+		OnSuccessScriptID   *int64 `json:"on_success_script_id,omitempty"`
+		OnFailureScriptID   *int64 `json:"on_failure_script_id,omitempty"`
+		MaxRetries          int    `json:"max_retries"`
+		RetryBackoffSec     int    `json:"retry_backoff_sec"`
+		AnomalyThresholdSec int    `json:"anomaly_threshold_sec"`
+		GitRepoURL          string `json:"git_repo_url"`
+		GitBranch           string `json:"git_branch"`
+		GitSecretID         *int64 `json:"git_secret_id,omitempty"`
+		LastSyncedAt        *int64 `json:"last_synced_at,omitempty"`
 	}
 	var out []item
 	for rows.Next() {
 		var it item
 		var en int
-		var next sql.NullInt64
+		var next, onSucc, onFail, gitSec, lastSync sql.NullInt64
 		if err := rows.Scan(
 			&it.ID, &it.Name, &it.FolderPath, &it.EntryFile, &it.TriggerType,
 			&it.CronExpr, &it.Timezone, &en, &next, &it.InputsSchemaJSON,
-			&it.MaxRetries, &it.RetryBackoffSec, &it.GitRepoURL, &it.GitBranch,
+			&onSucc, &onFail, &it.MaxRetries, &it.RetryBackoffSec, &it.AnomalyThresholdSec,
+			&it.GitRepoURL, &it.GitBranch, &gitSec, &lastSync,
 		); err == nil {
 			it.Enabled = en == 1
 			if next.Valid {
 				v := next.Int64
 				it.NextRunAt = &v
+			}
+			if onSucc.Valid {
+				v := onSucc.Int64
+				it.OnSuccessScriptID = &v
+			}
+			if onFail.Valid {
+				v := onFail.Int64
+				it.OnFailureScriptID = &v
+			}
+			if gitSec.Valid {
+				v := gitSec.Int64
+				it.GitSecretID = &v
+			}
+			if lastSync.Valid {
+				v := lastSync.Int64
+				it.LastSyncedAt = &v
 			}
 			out = append(out, it)
 		}

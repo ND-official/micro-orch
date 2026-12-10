@@ -87,6 +87,11 @@ func (c *Collector) Start(ctx context.Context) {
 	}()
 }
 
+// Snapshot reads an immediate point-in-time hardware sample without writing to SQLite.
+func (c *Collector) Snapshot() Sample {
+	return c.reader.ReadSample(c.activeCountFn())
+}
+
 // Stop halts background sampling.
 func (c *Collector) Stop() {
 	if c.cancel != nil {

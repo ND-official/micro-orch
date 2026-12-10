@@ -7,145 +7,367 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Login View -->
   <div id="login-view" class="auth-shell hidden">
+    <div class="auth-glow"></div>
     <div class="card auth-card">
-      <h1>Micro-Orch</h1>
-      <p class="muted">Sign in with your Admin credentials and 2FA code.</p>
-      <form id="login-form">
-        <label>Username<input id="login-user" required autocomplete="username"></label>
-        <label>Master Password<input id="login-pass" type="password" required autocomplete="current-password"></label>
-        <label>2FA TOTP / Recovery Code<input id="login-totp" placeholder="6-digit code or XXXX-XXXX-XXXX" required></label>
-        <button type="submit" class="btn primary full">Sign In</button>
+      <div class="auth-brand">
+        <div class="brand-logo lg">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        </div>
+        <div>
+          <h1>Micro-Orch</h1>
+          <p class="muted sm-text">Ultra-Low RAM Python Control Panel</p>
+        </div>
+      </div>
+
+      <p class="auth-hint">Sign in with your Admin credentials and 6-digit Authenticator TOTP code (or a recovery code).</p>
+
+      <form id="login-form" class="stack-md">
+        <label class="field">
+          <span>Username</span>
+          <input id="login-user" required autocomplete="username" placeholder="admin">
+        </label>
+        <label class="field">
+          <span>Master Password</span>
+          <input id="login-pass" type="password" required autocomplete="current-password" placeholder="••••••••••••">
+        </label>
+        <label class="field">
+          <span>2FA TOTP / Recovery Code</span>
+          <input id="login-totp" placeholder="6-digit code or XXXX-XXXX-XXXX" required autocomplete="one-time-code">
+        </label>
+        <button type="submit" class="btn primary full lg-btn" id="login-submit">Sign In to Control Panel</button>
         <p id="login-error" class="err-text"></p>
       </form>
     </div>
   </div>
 
-  <div id="app-shell" class="hidden">
-    <header class="topbar">
-      <div class="brand">
-        <strong>Micro-Orch</strong>
-        <span id="version-badge" class="badge">v1.0.0</span>
+  <!-- App Shell -->
+  <div id="app-shell" class="app-layout hidden">
+    <!-- Left Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-logo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          </div>
+          <div class="brand-text">
+            <strong>Micro-Orch</strong>
+            <span id="version-badge" class="ver-pill">v1.0.1</span>
+          </div>
+        </div>
       </div>
-      <nav class="tabs" id="nav-tabs">
-        <button data-tab="metrics" class="tab active">Metrics</button>
-        <button data-tab="scripts" class="tab">Scripts</button>
-        <button data-tab="files" class="tab">File Manager</button>
-        <button data-tab="secrets" class="tab">Secrets &amp; Variables</button>
-        <button data-tab="executions" class="tab">Executions</button>
-        <button data-tab="settings" class="tab">Settings</button>
+
+      <nav class="nav-list" id="nav-tabs" aria-label="Primary Navigation">
+        <button data-tab="metrics" class="nav-item active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+          <span>Metrics &amp; Health</span>
+        </button>
+        <button data-tab="scripts" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          <span>Python Scripts</span>
+        </button>
+        <button data-tab="files" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span>File Manager</span>
+        </button>
+        <button data-tab="secrets" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Secrets Vault</span>
+        </button>
+        <button data-tab="executions" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          <span>Executions</span>
+        </button>
+        <button data-tab="settings" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Settings</span>
+        </button>
       </nav>
-      <div class="top-actions">
-        <button id="btn-restart" class="btn warn sm">Restart Orchestrator</button>
-        <button id="btn-logout" class="btn ghost sm">Logout</button>
+
+      <div class="sidebar-footer">
+        <div class="host-chip" id="sidebar-host">
+          <span class="dot up pulse"></span>
+          <span id="sidebar-user">admin</span>
+        </div>
+        <div class="sidebar-actions">
+          <button id="btn-restart" class="btn warn sm full" title="Restart Micro-Orch daemon">Restart Service</button>
+          <button id="btn-logout" class="btn ghost sm full">Sign Out</button>
+        </div>
       </div>
-    </header>
+    </aside>
 
-    <main class="container">
-      <!-- Tab 1: Metrics -->
-      <section id="tab-metrics" class="tab-panel">
-        <div class="row between wrap">
-          <div class="indicators" id="svc-indicators"></div>
-          <div class="health-pill">System Health: <strong id="health-score">--%</strong></div>
-        </div>
-        <div class="row between wrap mt">
-          <div class="range-group" id="range-buttons">
-            <button data-range="2m" class="btn sm">2m</button>
-            <button data-range="1h" class="btn sm active">1h</button>
-            <button data-range="12h" class="btn sm">12h</button>
-            <button data-range="24h" class="btn sm">24h</button>
-            <button data-range="7d" class="btn sm">7d</button>
+    <!-- Main Content -->
+    <div class="main-wrap">
+      <header class="mobile-bar">
+        <div class="brand">
+          <div class="brand-logo sm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           </div>
-          <button id="btn-add-chart" class="btn sm">+ Add Custom Chart</button>
+          <strong>Micro-Orch</strong>
         </div>
-        <div class="chart-grid mt" id="chart-grid"></div>
-      </section>
+        <button id="btn-menu-toggle" class="btn ghost sm" aria-label="Toggle Menu">☰ Menu</button>
+      </header>
 
-      <!-- Tab 2: Scripts -->
-      <section id="tab-scripts" class="tab-panel hidden">
-        <div class="row between wrap">
-          <h2>Python Scripts</h2>
-          <div class="row gap">
-            <button id="btn-from-template" class="btn sm">+ From Template</button>
-            <button id="btn-new-script" class="btn primary sm">+ Create New Script</button>
-          </div>
-        </div>
-        <div id="scripts-list" class="stack mt"></div>
-      </section>
-
-      <!-- Tab 3: File Manager -->
-      <section id="tab-files" class="tab-panel hidden">
-        <div class="row between wrap">
-          <div id="fm-breadcrumbs" class="breadcrumbs"></div>
-          <div class="row gap">
-            <button id="btn-fm-mkdir" class="btn sm">+ New Folder</button>
-            <label class="btn primary sm">Upload File<input id="fm-upload" type="file" hidden></label>
-          </div>
-        </div>
-        <div id="fm-list" class="table-wrap mt"></div>
-        <div id="fm-preview" class="card mt hidden">
-          <div class="row between">
-            <strong id="fm-preview-title"></strong>
-            <div class="row gap">
-              <button id="btn-preview-raw" class="btn sm">Code</button>
-              <button id="btn-preview-render" class="btn sm">Preview</button>
-              <button id="btn-preview-close" class="btn ghost sm">Close</button>
+      <main class="container">
+        <!-- TAB 1: METRICS -->
+        <section id="tab-metrics" class="tab-panel">
+          <div class="page-head">
+            <div>
+              <h1>System Metrics &amp; Capacity</h1>
+              <p class="muted">Real-time hardware telemetry relative to your server's total capacity. Hover any chart for exact timestamps and headroom.</p>
+            </div>
+            <div class="row gap wrap">
+              <span class="live-badge" id="metrics-live-badge"><span class="dot up pulse"></span> Live (15s)</span>
+              <button id="btn-refresh-metrics" class="btn sm">Refresh</button>
             </div>
           </div>
-          <pre id="fm-preview-code" class="code-box mt"></pre>
-          <iframe id="fm-preview-frame" sandbox="allow-scripts" class="preview-frame hidden mt"></iframe>
-        </div>
-      </section>
 
-      <!-- Tab 4: Secrets & Variables -->
-      <section id="tab-secrets" class="tab-panel hidden">
-        <div class="row between wrap">
-          <h2>Secrets &amp; Variables Vault</h2>
-          <div class="row gap">
-            <button id="btn-add-secret" class="btn primary sm">+ Add Secret</button>
-            <button id="btn-add-var" class="btn sm">+ Add Variable</button>
-            <button id="btn-export-vault" class="btn sm">Export Encrypted Backup</button>
+          <!-- Health & Service Status Hero -->
+          <div class="hero-health card">
+            <div class="health-ring-wrap">
+              <svg class="health-ring" viewBox="0 0 120 120">
+                <circle class="ring-bg" cx="60" cy="60" r="50" />
+                <circle id="health-ring-fg" class="ring-fg" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16" />
+              </svg>
+              <div class="health-ring-label">
+                <strong id="health-score">--%</strong>
+                <span>Health</span>
+              </div>
+            </div>
+            <div class="hero-health-body">
+              <div class="row between wrap">
+                <div>
+                  <h2 id="health-status-title">Checking Server Health…</h2>
+                  <p class="muted sm-text" id="host-specs-line">Detecting CPU, RAM, and storage capacity…</p>
+                </div>
+                <div class="health-penalties" id="health-penalties"></div>
+              </div>
+              <div class="indicators mt-sm" id="svc-indicators"></div>
+            </div>
           </div>
-        </div>
-        <div id="secrets-list" class="stack mt"></div>
-      </section>
 
-      <!-- Tab 5: Executions -->
-      <section id="tab-executions" class="tab-panel hidden">
-        <div class="row between wrap">
-          <h2>Execution History</h2>
-          <button id="btn-clear-execs" class="btn danger sm">Clear History</button>
-        </div>
-        <div id="executions-list" class="stack mt"></div>
-      </section>
+          <!-- Real Capacity Resource Cards -->
+          <div class="kpi-grid mt" id="capacity-cards"></div>
 
-      <!-- Tab 6: Settings -->
-      <section id="tab-settings" class="tab-panel hidden">
-        <h2>System Settings</h2>
-        <form id="settings-form" class="card stack mt">
-          <label>Max Concurrent Python Scripts<input name="max_concurrent" type="number" min="1" max="32" value="2"></label>
-          <label class="check-row"><input name="protection_2gb" type="checkbox"> Enable 2 GB RAM Protection Mode (GOMEMLIMIT=24MiB + cgroups)</label>
-          <label>Global Timezone<input name="timezone" placeholder="UTC or Asia/Colombo"></label>
-          <label>Cloudflare Worker URL<input name="cf_worker_url" placeholder="https://micro-orch-log-tunnel.your-subdomain.workers.dev"></label>
-          <label>Telegram Bot Token<input name="telegram_token" type="password" placeholder="Optional"></label>
-          <label>Telegram Authorized User ID<input name="telegram_chat_id" placeholder="Numeric User ID"></label>
-          <div class="row gap">
-            <button type="submit" class="btn primary">Save Settings</button>
+          <!-- Chart Controls -->
+          <div class="section-bar mt-lg">
+            <div class="row gap wrap">
+              <h3>Historical Telemetry</h3>
+              <div class="segmented" id="range-buttons">
+                <button data-range="2m" class="seg-btn">2m</button>
+                <button data-range="1h" class="seg-btn active">1h</button>
+                <button data-range="12h" class="seg-btn">12h</button>
+                <button data-range="24h" class="seg-btn">24h</button>
+                <button data-range="7d" class="seg-btn">7d</button>
+              </div>
+            </div>
+            <button id="btn-add-chart" class="btn sm">+ Add Custom Metric</button>
           </div>
-          <p id="settings-msg" class="muted"></p>
-        </form>
-      </section>
-    </main>
+
+          <div class="chart-grid mt" id="chart-grid"></div>
+        </section>
+
+        <!-- TAB 2: SCRIPTS -->
+        <section id="tab-scripts" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h1>Python Scripts</h1>
+              <p class="muted">Each script runs in an isolated <code>uv</code> virtual environment with the built-in <code>import orch</code> SDK and zero idle RAM.</p>
+            </div>
+            <div class="row gap wrap">
+              <button id="btn-from-template" class="btn sm">+ Starter Templates</button>
+              <button id="btn-new-script" class="btn primary sm">+ Create New Script</button>
+            </div>
+          </div>
+
+          <div class="guide-banner">
+            <div class="guide-icon">⚡</div>
+            <div class="guide-text">
+              <strong>Quick Start:</strong> Install a ready-to-run template, write inline Python code, or link a Git repo via <strong>Configure</strong>. Use <code>orch.progress(pct, msg)</code> for live progress bars and <code>orch.input("KEY")</code> for dynamic run forms.
+            </div>
+          </div>
+
+          <div id="scripts-list" class="stack mt"></div>
+        </section>
+
+        <!-- TAB 3: FILE MANAGER -->
+        <section id="tab-files" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h1>Workspace File Manager</h1>
+              <p class="muted">Kernel-confined (<code>os.Root</code>) explorer. System database and encryption keys are isolated outside this workspace.</p>
+            </div>
+            <div class="row gap wrap">
+              <button id="btn-fm-mkdir" class="btn sm">+ New Folder</button>
+              <label class="btn primary sm upload-btn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                Upload File
+                <input id="fm-upload" type="file" hidden>
+              </label>
+            </div>
+          </div>
+
+          <div class="fm-toolbar card">
+            <div id="fm-breadcrumbs" class="breadcrumbs"></div>
+            <div class="fm-search-wrap">
+              <input id="fm-search" type="search" placeholder="Filter files in this folder…" class="fm-search">
+            </div>
+          </div>
+
+          <!-- Drag & Drop Zone -->
+          <div id="fm-dropzone" class="fm-dropzone mt">
+            <div id="fm-root-cards" class="folder-card-grid hidden"></div>
+            <div id="fm-list" class="fm-table-card card"></div>
+          </div>
+
+          <!-- File Previewer -->
+          <div id="fm-preview" class="card mt hidden">
+            <div class="row between wrap preview-head">
+              <div class="row gap">
+                <strong id="fm-preview-title"></strong>
+                <span id="fm-preview-badge" class="badge hidden"></span>
+              </div>
+              <div class="row gap">
+                <button id="btn-preview-copy" class="btn sm">Copy Content</button>
+                <button id="btn-preview-raw" class="btn sm active">Code</button>
+                <button id="btn-preview-render" class="btn sm hidden">Rendered HTML</button>
+                <button id="btn-preview-close" class="btn ghost sm">Close</button>
+              </div>
+            </div>
+            <pre id="fm-preview-code" class="code-box mt-sm"></pre>
+            <iframe id="fm-preview-frame" sandbox="allow-scripts" class="preview-frame hidden mt-sm"></iframe>
+          </div>
+        </section>
+
+        <!-- TAB 4: SECRETS VAULT -->
+        <section id="tab-secrets" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h1>Secrets &amp; Variables Vault</h1>
+              <p class="muted">AES-256-GCM encrypted credentials automatically injected as environment variables and masked as <code>[REDACTED]</code> in all logs.</p>
+            </div>
+            <div class="row gap wrap">
+              <button id="btn-add-secret" class="btn primary sm">+ Add Secret</button>
+              <button id="btn-add-var" class="btn sm">+ Add Variable</button>
+              <button id="btn-export-vault" class="btn sm">Export Encrypted Backup</button>
+            </div>
+          </div>
+
+          <div class="guide-banner">
+            <div class="guide-icon">🔐</div>
+            <div class="guide-text">
+              <strong>How it works:</strong> Secrets are stored encrypted with your server's <code>master.key</code>. Access them in Python via <code>os.environ["YOUR_KEY"]</code>. Revealing a secret enforces a 10-second backend security countdown and writes an audit log.
+            </div>
+          </div>
+
+          <div id="secrets-list" class="stack mt"></div>
+        </section>
+
+        <!-- TAB 5: EXECUTIONS -->
+        <section id="tab-executions" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h1>Execution History</h1>
+              <p class="muted">Inspect live ANSI console output, progress bars, peak RAM usage, and copy redacted AI debug context in one click.</p>
+            </div>
+            <div class="row gap wrap">
+              <div class="segmented" id="exec-filters">
+                <button data-filter="all" class="seg-btn active">All</button>
+                <button data-filter="running" class="seg-btn">Running</button>
+                <button data-filter="success" class="seg-btn">Success</button>
+                <button data-filter="failed" class="seg-btn">Failed</button>
+              </div>
+              <button id="btn-refresh-execs" class="btn sm">Refresh</button>
+              <button id="btn-clear-execs" class="btn danger sm">Clear History</button>
+            </div>
+          </div>
+
+          <div id="executions-list" class="stack mt"></div>
+        </section>
+
+        <!-- TAB 6: SETTINGS -->
+        <section id="tab-settings" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h1>System Settings</h1>
+              <p class="muted">Tune worker concurrency, low-RAM safeguards, timezone, and optional external notification/tunnel integrations.</p>
+            </div>
+          </div>
+
+          <form id="settings-form" class="settings-grid mt">
+            <div class="card stack-md">
+              <div class="card-section-head">
+                <h3>Runtime &amp; Resource Limits</h3>
+                <p class="muted sm-text">Control how Micro-Orch protects your VPS memory and schedules jobs.</p>
+              </div>
+              <label class="field">
+                <span>Max Concurrent Python Scripts</span>
+                <input name="max_concurrent" type="number" min="1" max="32" value="2">
+                <small class="field-hint">Recommended: 1–2 on a 1 GB RAM VPS.</small>
+              </label>
+              <label class="check-card">
+                <input name="protection_2gb" type="checkbox">
+                <div>
+                  <strong>2 GB RAM Protection Mode</strong>
+                  <div class="muted sm-text">Enables <code>GOMEMLIMIT=24MiB</code>, aggressive Go GC, 30s metric intervals, and cgroup memory caps.</div>
+                </div>
+              </label>
+              <label class="field">
+                <span>Global Timezone</span>
+                <input name="timezone" placeholder="UTC or Asia/Colombo">
+                <small class="field-hint">IANA timezone used for cron schedules (e.g., <code>Asia/Colombo</code>, <code>UTC</code>).</small>
+              </label>
+            </div>
+
+            <div class="card stack-md">
+              <div class="card-section-head">
+                <h3>Telegram Notifications (Optional)</h3>
+                <p class="muted sm-text">Receive run alerts and control scripts via Telegram without opening firewall ports.</p>
+              </div>
+              <label class="field">
+                <span>Telegram Bot Token</span>
+                <input name="telegram_token" type="password" placeholder="Leave blank to keep existing token">
+                <small class="field-hint">Create a bot via <code>@BotFather</code> and paste the HTTP API token here.</small>
+              </label>
+              <label class="field">
+                <span>Authorized Telegram User ID</span>
+                <input name="telegram_chat_id" placeholder="Numeric User ID (e.g., 123456789)">
+                <small class="field-hint">Find your numeric ID via <code>@userinfobot</code>. Only this user can interact with your bot.</small>
+              </label>
+            </div>
+
+            <div class="card stack-md settings-full">
+              <div class="card-section-head">
+                <h3>Temporary Log Tunnel — Cloudflare Worker (Optional)</h3>
+                <p class="muted sm-text">Only needed if you want to share temporary read-only HTTPS log links externally. Skip this if you view logs in the dashboard.</p>
+              </div>
+              <label class="field">
+                <span>Cloudflare Worker URL</span>
+                <input name="cf_worker_url" placeholder="https://micro-orch-log-tunnel.your-subdomain.workers.dev">
+              </label>
+              <div class="row between wrap mt-sm">
+                <span id="settings-msg" class="muted sm-text"></span>
+                <button type="submit" class="btn primary">Save All Settings</button>
+              </div>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
   </div>
 
   <!-- Generic Modal -->
-  <div id="modal-backdrop" class="modal-backdrop hidden">
-    <div class="card modal-box">
-      <div class="row between">
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="card modal-box" id="modal-box">
+      <div class="modal-head">
         <h3 id="modal-title"></h3>
-        <button id="modal-close" class="btn ghost sm">✕</button>
+        <button id="modal-close" class="btn ghost sm" aria-label="Close">✕</button>
       </div>
-      <div id="modal-body" class="mt"></div>
+      <div id="modal-body" class="modal-body"></div>
     </div>
   </div>
 
