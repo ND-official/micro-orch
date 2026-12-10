@@ -463,8 +463,7 @@ func (s *Server) handleCreateScript(w http.ResponseWriter, r *http.Request, _ au
 			}
 		}
 		if strings.TrimSpace(req.Requirements) != "" {
-			if _, err := s.deps.Files.WriteStream(path.Join(relFolder, "requirements.txt"), strings.NewReader(strings.TrimSpace(req.Requirements)+"
-")); err != nil {
+			if _, err := s.deps.Files.WriteStream(path.Join(relFolder, "requirements.txt"), strings.NewReader(strings.TrimSpace(req.Requirements)+ "\n")); err != nil {
 				writeError(w, http.StatusInternalServerError, err.Error())
 				return
 			}

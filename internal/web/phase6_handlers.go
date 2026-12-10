@@ -164,8 +164,7 @@ WHERE id = ?`,
 			if trimmed == "" {
 				_ = s.deps.Files.Delete(reqRel)
 			} else {
-				_, _ = s.deps.Files.WriteStream(reqRel, strings.NewReader(trimmed+"
-"))
+				_, _ = s.deps.Files.WriteStream(reqRel, strings.NewReader(trimmed+ "\n"))
 			}
 		}
 	}
