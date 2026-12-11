@@ -318,7 +318,7 @@ func (b *telegramBotBackend) RunScript(ctx context.Context, scriptID int64) (int
 	}
 	return b.pool.EnqueueWithOptions(ctx, runner.EnqueueOptions{
 		ScriptID:      scriptID,
-		TriggerSource: "telegram",
+		TriggerSource: "bot",
 	})
 }
 
